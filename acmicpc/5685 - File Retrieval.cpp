@@ -93,48 +93,117 @@ struct SuffixArray {
 	}
 };
 
-struct op {
-	i64 operator()(i64 a, i64 b) {
-		return a | b;
+struct Traits
+{
+	using value_type = i64;
+
+	static value_type neutral()
+	{
+		return 0;
+	}
+
+	static value_type merge(const value_type& lhs, const value_type& rhs)
+	{
+		return lhs | rhs;
 	}
 };
 
-template<class T, class op>
-struct SegTree {
-	vector<T> st;
-	const T neutral = 0;
+template <typename Traits>
+class SegTree
+{
+public:
 
-	SegTree() {}
-	
-	SegTree(int n) {
-		st.assign(2 * n, neutral);
+	using value_type = typename Traits::value_type;
+
+    /**
+     * @brief Initialize the Segment Tree data structure with neutral elements
+     * @param n the number of nodes
+     */
+	SegTree(std::size_t n):
+		_len(n)
+	{
+		if(n == 0)
+			throw std::invalid_argument("the size must be greater than zero");
+
+		_container.assign(2 * n, Traits::neutral());
 	}
-	
-	SegTree(vector<T>& a) {
-		int n = a.size();
-		st.resize(2 * n);
-		for(int k = n; k < 2 * n; ++k) st[k] = a[k - n];
-		for(int k = n - 1; k > 0; --k) st[k] = op()(st[2 * k], st[2 * k + 1]);
+
+    /**
+     * @brief Initialize the Segment Tree data structure with the values
+     * of range R
+     * @param R the range of values 
+     */
+	template<typename R>
+	SegTree(R&& r):
+		SegTree(std::size(r))
+	{
+		std::copy(std::begin(r), std::end(r), _container.begin() + _len);
+
+		for(size_t i = _len - 1; i > 0; --i)
+			_container[i] = Traits::merge(_container[i << 1], _container[(i << 1) | 1]);
 	}
-	
-	void upd(int k, T x) {
-		k += st.size() / 2;
-		st[k] = x;
-		for(k /= 2; k > 0; k /= 2) st[k] = op()(st[2 * k], st[2 * k + 1]);
-	}
-	
-	T query(int l, int r) {
-		T ans = neutral;	
-		int n = st.size() / 2;
-		for(l += n, r += n; l <= r; l /= 2, r /= 2) {
-			if(l & 1) ans = op()(ans, st[l++]);
-			if(~r & 1) ans = op()(ans, st[r--]);
+
+    /**
+     * @brief Calculate the result of merging all reacheable nodes using the merge method
+     * from the trait
+     * @param l the leftmost position in the segment
+     * @param r the rightmost position in the segment
+     */
+	value_type query(std::size_t l, std::size_t r) const
+	{
+		value_type result_left = Traits::neutral();
+		value_type result_right = Traits::neutral();
+
+		if(l > r)
+			throw std::invalid_argument("the range is degenerated");
+		else if(r >= _len)
+			throw std::out_of_range("range out of bounds");
+
+		for(l += _len, r += _len; l <= r; l >>= 1, r >>= 1)
+		{
+			if(l & 1) result_left = Traits::merge(result_left, _container[l++]);
+			if(~r & 1) result_right = Traits::merge(_container[r--], result_right);
 		}
-		return ans;
+
+		return Traits::merge(result_left, result_right);
 	}
+
+    /**
+     * @brief Update the target position to receive the new value
+     * @param k the position of the element
+     * @param value the new value
+     */
+	void update(std::size_t k, value_type value)
+	{
+		if(k >= _len)
+			throw std::out_of_range("index out of bounds");
+
+		k += _len;
+
+		_container[k] = value;
+
+		for(k >>= 1; k; k >>= 1)
+			_container[k] = Traits::merge(_container[k << 1], _container[(k << 1) | 1]);
+	}
+
+    /**
+     * @return the number of nodes
+     */
+	std::size_t size() const noexcept
+	{
+		return _len;
+	}
+
+private:
+
+    /** The number of nodes */
+	std::size_t _len;
+
+    /** The container of nodes */
+	std::vector<value_type> _container;
 };
 
-const int N = 6e5 + 100;
+constexpr int N = 6e5 + 100;
 
 char str[N];
 int cur = 0, suf[N], lo[N], hi[N], who[N];
@@ -154,46 +223,52 @@ void solve() {
 
 		for(int i = 0; i < n; ++i) {
 			string s;
+			
 			cin >> s;
-			int l = s.size();
-			for(char c : s) {
+
+			int l = static_cast<int>(s.size());
+
+			for(const char c : s) {
 				suf[cur] = l--;	
 				who[cur] = i;
 				str[cur++] = c;
 			}
+
 			who[cur] = n;
 			suf[cur] = 0;
 			str[cur++] = 32 + i;	
 		}
 
-		SegTree<i64, op> seg(cur);
+		vector<i64> values(cur);
 
 		str[cur] = '\0';
 	
 		sa.build(str);
 		sa.computeLCP();
 
-		deque<ii> dq;
+		vector<ii> dq;
 
 		for(int i = 0; i < cur; ++i) {
-			ii x(sa.lcp[i], i);
+			const ii x(sa.lcp[i], i);
 			while(!dq.empty() && dq.back().fi >= x.fi) dq.pop_back();
 			lo[i] = dq.empty() ? 0 : dq.back().sc;
 			dq.pb(x);
-			seg.upd(i, 1ll<<who[sa.sa[i]]);
+			values[i] = 1ll << who[sa.sa[i]];
 		}
+
+		SegTree<Traits> seg(values);
 
 		dq.clear();
 
 		for(int i = cur - 1; i >= 0; --i) {
-			ii x(sa.lcp[i], i);
+			const ii x(sa.lcp[i], i);
 			while(!dq.empty() && dq.back().fi >= x.fi) dq.pop_back();
 			hi[i] = dq.empty() ? cur - 1 : dq.back().sc - 1;
 			dq.pb(x);
 		}
 
 		for(int i = 0; i < cur; ++i) {
-			int k = sa.sa[i];
+			const int k = sa.sa[i];
 			if(sa.lcp[i]) st.pb(seg.query(lo[i], hi[i]));
 			if(sa.lcp[i] < suf[k] && (i + 1 == cur || sa.lcp[i + 1] < suf[k])) st.pb(1ll << who[k]);
 		}
