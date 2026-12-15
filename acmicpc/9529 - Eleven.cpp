@@ -158,7 +158,7 @@ const int N = 110, K = 11, MOD = 1e9 + 7;
 
 using modint = modInt<MOD>;
 
-modint dp[2][N][N][K], nck[N][N];
+modint dp[2][N][K], nck[N][N];
 
 modint countAnagrams(string& s) {
 	int n = s.size();
@@ -167,39 +167,38 @@ modint countAnagrams(string& s) {
 	for(char c : s) ++frq[c - '0'];
 
 	for(int i = 0; i <= n; ++i)
-		for(int j = 0; i + j <= n; ++j)
-			for(int m = 0; m < 11; ++m)
-				dp[0][i][j][m] = 0;
+		for(int m = 0; m < 11; ++m)
+			dp[0][i][m] = 0;
 
-	dp[0][(n+1)/2][n/2][0] = 1;
+	dp[0][(n+1)/2][0] = 1;
+
+	int total = n;
 
 	for(int d = 0; d <= 9; ++d) {
 		if(!frq[d]) continue;
 
 		for(int i = 0; i <= n; ++i) {
-			for(int j = 0; i + j <= n; ++j) {
-				for(int m = 0; m < 11; ++m) {
-					dp[1][i][j][m] = dp[0][i][j][m];
-					dp[0][i][j][m] = 0;
-				}
+			for(int m = 0; m < 11; ++m) {
+				dp[1][i][m] = dp[0][i][m];
+				dp[0][i][m] = 0;
 			}
 		}
 
 		for(int i = 0; i <= n; ++i) {
-			for(int j = 0; i + j <= n; ++j) {
-				for(int m = 0; m < 11; ++m) {
-					for(int ev = 0; ev <= frq[d]; ++ev) {
-						int od = frq[d] - ev;
-						int ad = (ev - od + 1111) * d;
-						if(i < ev || j < od) continue;
-						dp[0][i - ev][j - od][(m + ad) % 11] += nck[i][ev] * nck[j][od] * dp[1][i][j][m];
-					}
+			for(int m = 0; m < 11; ++m) {
+				for(int ev = 0; ev <= frq[d]; ++ev) {
+					int od = frq[d] - ev;
+					int ad = (ev - od + 1111) * d;
+					if(i < ev || total - i < od) continue;
+					dp[0][i - ev][(m + ad) % 11] += nck[i][ev] * nck[total - i][od] * dp[1][i][m];
 				}
 			}
 		}
+
+		total -= frq[d];
 	}
 
-	return dp[0][0][0][0];
+	return dp[0][0][0];
 }
 
 void solve() {
